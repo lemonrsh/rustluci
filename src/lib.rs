@@ -196,15 +196,15 @@ pub fn run(options: eframe::NativeOptions, file: std::path::PathBuf) -> eframe::
         Ok(Box::new(app))
     }))
 }
-
 #[cfg(target_os = "android")]
 #[no_mangle]
 fn android_main(app: winit::platform::android::activity::AndroidApp) {
-    use winit::platform::android::EventLoopBuilderExtAndroid;
     let file = app.internal_data_path().unwrap_or_default().join("router.txt");
     let options = eframe::NativeOptions {
-        event_loop_builder: Some(Box::new(move |b| { b.with_android_app(app); })),
+        android_app: Some(app),
         ..Default::default()
     };
-    let _ = run(options, file);
+    if let Err(e) = run(options, file) {
+        eprintln!("routerview failed to start: {e}");
+    }
 }
