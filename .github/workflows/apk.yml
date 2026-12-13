@@ -21,6 +21,29 @@ jobs:
           ndk-version: r27c
       - name: Install cargo-apk
         run: cargo install cargo-apk --version 0.10.0 --locked
+      - name: Prepare APK signing key
+        shell: bash
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.ROUTERVIEW_RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ROUTERVIEW_RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/routerview-signing"
+          KEYSTORE="$RUNNER_TEMP/routerview-signing/routerview-release.jks"
+          if [ -n "${RELEASE_KEYSTORE_BASE64:-}" ] && [ -n "${RELEASE_KEYSTORE_PASSWORD:-}" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+            echo "Using repository-provided release signing key."
+          else
+            echo "::warning::Release signing secrets are not configured. Generating a temporary CI key; APKs from separate runs will not share an update signature."
+            export KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+            keytool -genkeypair -v -keystore "$KEYSTORE" -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" -alias routerview -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=RouterView CI, OU=Build, O=RouterView, L=Unknown, ST=Unknown, C=US"
+            echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          fi
+          if [ -n "${RELEASE_KEYSTORE_PASSWORD:-}" ]; then
+            echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$RELEASE_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          fi
+          echo "CARGO_APK_RELEASE_KEYSTORE=$KEYSTORE" >> "$GITHUB_ENV"
+          test -s "$KEYSTORE"
       - name: Build ARM64 APK
         shell: bash
         run: |
@@ -36,6 +59,17 @@ jobs:
           echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
           export ANDROID_NDK_ROOT="$NDK_DIR"
           cargo apk build --release --lib
+      - name: Verify APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find target/release/apk -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          "$ANDROID_NDK_HOME/../build-tools/35.0.0/apksigner" verify "$APK" || {
+            APKSIGNER="$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -n1)"
+            "$APKSIGNER" verify "$APK"
+          }
+          echo "Verified APK: $APK"
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
