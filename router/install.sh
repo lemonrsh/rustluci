@@ -69,8 +69,10 @@ done
 printf '],"devices":['
 sep=""
 [ -r /tmp/dhcp.leases ] || : > /tmp/dhcp.leases
-ip -4 neigh show 2>/dev/null | while read -r ipaddr devstate rest; do
-  mac=$(printf '%s\n' "$rest" | sed -n 's/.*lladdr \([0-9a-fA-F:]*\).*/\1/p')
+CLIENTS_TMP="/tmp/routerview-neigh.$$"
+ip -4 neigh show 2>/dev/null > "$CLIENTS_TMP" || : > "$CLIENTS_TMP"
+while read -r ipaddr devstate rest; do
+  mac=$(printf '%s\\n' "$rest" | sed -n 's/.*lladdr \\([0-9a-fA-F:]*\\).*/\\1/p')
   [ -n "$mac" ] || continue
   case "$devstate $rest" in *FAILED*|*INCOMPLETE*) continue;; esac
   name=$(awk -v m="$(printf '%s' "$mac" | tr 'A-F' 'a-f')" '$2==m {print $4;exit}' /tmp/dhcp.leases)
@@ -81,7 +83,8 @@ ip -4 neigh show 2>/dev/null | while read -r ipaddr devstate rest; do
   done
   printf '%s{"name":"%s","ip":"%s","mac":"%s","wifi":%s}' "$sep" "$(json "$name")" "$(json "$ipaddr")" "$(json "$mac")" "$wifi"
   sep=","
-done
+done < "$CLIENTS_TMP"
+rm -f "$CLIENTS_TMP"
 printf ']}'
 CGI
 chmod 755 /www/cgi-bin/routerview
