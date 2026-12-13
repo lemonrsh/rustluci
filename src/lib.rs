@@ -180,13 +180,13 @@ impl eframe::App for App {
           ui.label(RichText::new(format!("{} · {}",if s.hostname.is_empty(){"OpenWrt"}else{&s.hostname},if s.model.is_empty(){"Router"}else{&s.model})).color(MUTED));
           ui.add_space(8.0);
           ui.columns(2,|c|{
-            metric(&mut c[0],"TẢI XUỐNG",format!("{:.2} Mbps",self.speed.0),DOWN);
-            metric(&mut c[1],"TẢI LÊN",format!("{:.2} Mbps",self.speed.1),UP);
+            metric(&mut c[0],"DOWNLOAD SPEED",format!("{:.2} Mbps",self.speed.0),DOWN);
+            metric(&mut c[1],"UPLOAD SPEED",format!("{:.2} Mbps",self.speed.1),UP);
           });
           self.graph(ui);
         });
         card(ui,|ui|{
-          ui.label(RichText::new("Tình trạng router").strong().color(INK));
+          ui.label(RichText::new("Router status").strong().color(INK));
           ui.columns(2,|c|{
             metric(&mut c[0],"UPTIME",format_uptime(s.up),INK);
             metric(&mut c[1],"TEMPERATURE",if s.temp.is_empty(){"N/A".into()}else{s.temp.clone()},INK);
@@ -197,15 +197,15 @@ impl eframe::App for App {
           ui.label(format!("Free RAM: {:.0}% ({:.0}/{:.0} MB)",pct,s.mem_free as f64/1024.0,s.mem_total as f64/1024.0));
         });
         card(ui,|ui|{
-          ui.label(RichText::new("Mạng").strong().color(INK));
+          ui.label(RichText::new("Network").strong().color(INK));
           ui.label(format!("WAN: {} ({})",empty_dash(&s.wan_ip),empty_dash(&s.wan_device)));
           ui.label(format!("LAN: {}",empty_dash(&s.lan_ip)));
-          ui.label(format!("Device đang kết nối: {}",s.devices.len()));
+          ui.label(format!("Connected devices: {}",s.devices.len()));
         });
        },
-       1=>{ui.label(RichText::new(format!("Device kết nối ({})",s.devices.len())).strong().color(INK));
+       1=>{ui.label(RichText::new(format!("Connected devices ({})",s.devices.len())).strong().color(INK));
           egui::ScrollArea::vertical().show(ui,|ui|for d in &s.devices{card(ui,|ui|{
-            ui.horizontal(|ui|{ui.label(RichText::new(if d.name.is_empty(){"Device không tên"}else{&d.name}).strong().color(INK));ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(if d.wifi{"Wi-Fi"}else{"LAN / other"});});});
+            ui.horizontal(|ui|{ui.label(RichText::new(if d.name.is_empty(){"Unknown device"}else{&d.name}).strong().color(INK));ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(if d.wifi{"Wi-Fi"}else{"LAN / other"});});});
             ui.label(format!("{}   ·   {}",d.ip,d.mac));
           });});
        },
