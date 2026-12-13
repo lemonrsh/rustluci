@@ -1,0 +1,15 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-linux-android
+      - run: cargo install cargo-apk --version 0.10.0 --locked
+      - run: ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME" cargo apk build --lib
+      - uses: actions/upload-artifact@v4
+        with:
+          name: routerview-apk
+          path: target/debug/apk/*.apk
+          if-no-files-found: error
