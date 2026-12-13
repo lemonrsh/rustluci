@@ -39,10 +39,16 @@ jobs:
             keytool -genkeypair -v -keystore "$KEYSTORE" -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" -alias routerview -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=RouterView CI, OU=Build, O=RouterView, L=Unknown, ST=Unknown, C=US"
             echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
           fi
-          if [ -n "${RELEASE_KEYSTORE_PASSWORD:-}" ]; then
-            echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$RELEASE_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          SIGNING_PASSWORD="${RELEASE_KEYSTORE_PASSWORD:-${KEYSTORE_PASSWORD:-}}"
+          if [ -z "$SIGNING_PASSWORD" ]; then
+            echo "::error::Signing password was not created."
+            exit 1
           fi
           echo "CARGO_APK_RELEASE_KEYSTORE=$KEYSTORE" >> "$GITHUB_ENV"
+          echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$SIGNING_PASSWORD" >> "$GITHUB_ENV"
+          echo "ROUTERVIEW_SIGNING_KEYSTORE=$KEYSTORE" >> "$GITHUB_ENV"
+          echo "ROUTERVIEW_SIGNING_PASSWORD=$SIGNING_PASSWORD" >> "$GITHUB_ENV"
+          echo "ROUTERVIEW_SIGNING_ALIAS=routerview" >> "$GITHUB_ENV"
           test -s "$KEYSTORE"
       - name: Build ARM64 APK
         shell: bash
@@ -59,7 +65,7 @@ jobs:
           echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
           export ANDROID_NDK_ROOT="$NDK_DIR"
           cargo apk build --release --lib
-      - name: Verify APK
+      - name: Sign and verify APK
         shell: bash
         run: |
           set -euo pipefail
@@ -71,8 +77,11 @@ jobs:
             echo "::error::Android apksigner was not found in $SDK_DIR/build-tools"
             exit 1
           fi
-          "$APKSIGNER" verify "$APK"
-          echo "Verified APK: $APK"
+          SIGNED_APK="${APK%.apk}-signed.apk"
+          "$APKSIGNER" sign --ks "$ROUTERVIEW_SIGNING_KEYSTORE" --ks-key-alias "$ROUTERVIEW_SIGNING_ALIAS" --ks-pass "pass:$ROUTERVIEW_SIGNING_PASSWORD" --key-pass "pass:$ROUTERVIEW_SIGNING_PASSWORD" --out "$SIGNED_APK" "$APK"
+          "$APKSIGNER" verify --verbose "$SIGNED_APK"
+          mv "$SIGNED_APK" "$APK"
+          echo "Signed and verified APK: $APK"
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
