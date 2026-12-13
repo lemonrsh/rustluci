@@ -65,10 +65,13 @@ jobs:
           set -euo pipefail
           APK="$(find target/release/apk -maxdepth 1 -name '*.apk' -print -quit)"
           test -n "$APK"
-          "$ANDROID_NDK_HOME/../build-tools/35.0.0/apksigner" verify "$APK" || {
-            APKSIGNER="$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -n1)"
-            "$APKSIGNER" verify "$APK"
-          }
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER="$(find "$SDK_DIR/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::Android apksigner was not found in $SDK_DIR/build-tools"
+            exit 1
+          fi
+          "$APKSIGNER" verify "$APK"
           echo "Verified APK: $APK"
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
