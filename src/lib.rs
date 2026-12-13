@@ -1,22 +1,52 @@
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, Color32, RichText, Stroke};
 use serde::Deserialize;
 use std::{collections::VecDeque, sync::mpsc, thread, time::Duration};
 
-const TOP: i8 = if cfg!(target_os = "android") { 44 } else { 16 };
-const BG: Color32 = Color32::from_rgb(16, 24, 39);
-const CARD: Color32 = Color32::from_rgb(28, 39, 60);
-const DOWN: Color32 = Color32::from_rgb(92, 200, 255);
-const UP: Color32 = Color32::from_rgb(255, 184, 108);
-const OK: Color32 = Color32::from_rgb(110, 220, 150);
-const BAD: Color32 = Color32::from_rgb(255, 110, 120);
-const DIM: Color32 = Color32::from_rgb(145, 160, 185);
+const TOP: i8 = if cfg!(target_os = "android") { 42 } else { 16 };
+const BG: Color32 = Color32::from_rgb(245, 247, 250);
+const CARD: Color32 = Color32::from_rgb(255, 255, 255);
+const INK: Color32 = Color32::from_rgb(28, 39, 54);
+const MUTED: Color32 = Color32::from_rgb(105, 119, 137);
+const RED: Color32 = Color32::from_rgb(220, 53, 69);
+const DOWN: Color32 = Color32::from_rgb(35, 130, 220);
+const UP: Color32 = Color32::from_rgb(25, 165, 125);
+const OK: Color32 = Color32::from_rgb(28, 158, 104);
+const BAD: Color32 = Color32::from_rgb(210, 65, 73);
 
-#[derive(Deserialize)]
-struct Device { name: String, ip: String, mac: String, wifi: bool }
-
-#[derive(Deserialize)]
-struct Status { up: f64, rx: u64, tx: u64, online: bool, devices: Vec<Device> }
-
+#[derive(Deserialize, Clone, Default)]
+struct Device {
+    #[serde(default)] name: String,
+    #[serde(default)] ip: String,
+    #[serde(default)] mac: String,
+    #[serde(default)] wifi: bool,
+}
+#[derive(Deserialize, Clone, Default)]
+struct Radio {
+    #[serde(default)] name: String,
+    #[serde(default)] ssid: String,
+    #[serde(default)] channel: String,
+    #[serde(default)] encryption: String,
+}
+#[derive(Deserialize, Clone, Default)]
+struct Status {
+    #[serde(default)] up: f64,
+    #[serde(default)] rx: u64,
+    #[serde(default)] tx: u64,
+    #[serde(default)] online: bool,
+    #[serde(default)] devices: Vec<Device>,
+    #[serde(default)] hostname: String,
+    #[serde(default)] model: String,
+    #[serde(default)] openwrt: String,
+    #[serde(default)] kernel: String,
+    #[serde(default)] load: String,
+    #[serde(default)] mem_total: u64,
+    #[serde(default)] mem_free: u64,
+    #[serde(default)] temp: String,
+    #[serde(default)] wan_ip: String,
+    #[serde(default)] wan_device: String,
+    #[serde(default)] lan_ip: String,
+    #[serde(default)] radios: Vec<Radio>,
+}
 type Reply = Result<Status, String>;
 
 fn poll(url: String, out: mpsc::Sender<Reply>, ctx: egui::Context) {
@@ -25,42 +55,31 @@ fn poll(url: String, out: mpsc::Sender<Reply>, ctx: egui::Context) {
         loop {
             let reply = agent.get(&url).call()
                 .map_err(|e| match e {
-                    ureq::Error::Status(403, _) => "Wrong token".to_string(),
-                    ureq::Error::Status(c, _) => format!("Router answered {c}. Is the script installed?"),
-                    _ => "Can't reach the router. Check the address.".to_string(),
+                    ureq::Error::Status(403, _) => "Incorrect token".to_string(),
+                    ureq::Error::Status(c, _) => format!("Router returned status {c}. Check install.sh."),
+                    _ => "Cannot reach the router. Check its address and network.".to_string(),
                 })
                 .and_then(|r| r.into_string().map_err(|e| e.to_string()))
-                .and_then(|s| serde_json::from_str(&s).map_err(|_| "Unreadable reply from router".into()));
+                .and_then(|s| serde_json::from_str(&s).map_err(|_| "Router returned invalid JSON".into()));
             if out.send(reply).is_err() { break; }
             ctx.request_repaint();
-            thread::sleep(Duration::from_secs(2));
+            thread::sleep(Duration::from_secs(3));
         }
     });
 }
-
 #[derive(Default)]
 struct App {
-    host: String,
-    file: std::path::PathBuf,
-    typing_token: bool,
-    token: String,
-    rx: Option<mpsc::Receiver<Reply>>,
-    status: Option<Status>,
-    error: String,
-    speed: (f64, f64),
-    history: VecDeque<(f64, f64)>,
+    host: String, file: std::path::PathBuf, typing_token: bool, token: String,
+    rx: Option<mpsc::Receiver<Reply>>, status: Option<Status>, error: String,
+    speed: (f64, f64), history: VecDeque<(f64, f64)>, page: usize,
 }
-
 impl App {
     fn connect(&mut self, ctx: &egui::Context) {
         let (tx, rx) = mpsc::channel();
         let url = format!("http://{}/cgi-bin/routerview?token={}", self.host.trim(), self.token.trim());
-        poll(url, tx, ctx.clone());
-        self.rx = Some(rx);
-        self.error.clear();
+        poll(url, tx, ctx.clone()); self.rx = Some(rx); self.error.clear();
         let _ = std::fs::write(&self.file, format!("{}\n{}", self.host, self.token));
     }
-
     fn receive(&mut self) {
         let replies: Vec<Reply> = self.rx.iter().flat_map(|r| r.try_iter()).collect();
         for reply in replies {
@@ -75,136 +94,153 @@ impl App {
                             if self.history.len() > 60 { self.history.pop_front(); }
                         }
                     }
-                    self.status = Some(new);
-                    self.error.clear();
+                    self.status = Some(new); self.error.clear();
                 }
                 Err(e) => self.error = e,
             }
         }
     }
-
-    // Built-in keypad: an IP and a hex token need no system keyboard.
     fn setup(&mut self, ui: &mut egui::Ui) {
         let w = ui.available_width();
         for (is_token, label) in [(false, "Router address"), (true, "Token from install.sh")] {
-            ui.label(RichText::new(label).color(DIM));
+            ui.label(RichText::new(label).color(MUTED));
             let value = if is_token { &self.token } else { &self.host };
-            let button = egui::Button::new(value.as_str()).selected(self.typing_token == is_token);
-            if ui.add_sized([w, 40.0], button).clicked() { self.typing_token = is_token; }
+            if ui.add_sized([w, 42.0], egui::Button::new(value.as_str()).selected(self.typing_token == is_token)).clicked() { self.typing_token = is_token; }
         }
-        ui.add_space(10.0);
         let field = if self.typing_token { &mut self.token } else { &mut self.host };
-        let size = [(w - 3.0 * ui.spacing().item_spacing.x) / 4.0, 48.0];
-        for row in [["1", "2", "3", "a"], ["4", "5", "6", "b"], ["7", "8", "9", "c"], [".", "0", ":", "d"], ["e", "f", "Delete", "Clear"]] {
+        let size = [(w - 18.0) / 4.0, 46.0];
+        for row in [["1","2","3","a"],["4","5","6","b"],["7","8","9","c"],[".","0",":","d"],["e","f","Delete","Clear"]] {
             ui.horizontal(|ui| for key in row {
                 if ui.add_sized(size, egui::Button::new(key)).clicked() {
-                    match key {
-                        "Delete" => { field.pop(); }
-                        "Clear" => field.clear(),
-                        _ => field.push_str(key),
-                    }
+                    match key { "Delete" => { field.pop(); }, "Clear" => field.clear(), _ => field.push_str(key) }
                 }
             });
         }
-        ui.add_space(10.0);
     }
-
     fn graph(&self, ui: &mut egui::Ui) {
-        let (area, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 90.0), egui::Sense::hover());
-        let max = self.history.iter().fold(1.0_f64, |m, s| m.max(s.0).max(s.1));
-        for (pick, color) in [(0, DOWN), (1, UP)] {
-            let points: Vec<egui::Pos2> = self.history.iter().enumerate().map(|(i, s)| {
-                let v = if pick == 0 { s.0 } else { s.1 };
-                egui::pos2(area.left() + area.width() * i as f32 / 59.0,
-                           area.bottom() - area.height() * (v / max) as f32)
+        let (area, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 94.0), egui::Sense::hover());
+        let max = self.history.iter().fold(1.0_f64, |m,s| m.max(s.0).max(s.1));
+        for (pick,color) in [(0,DOWN),(1,UP)] {
+            let pts: Vec<egui::Pos2> = self.history.iter().enumerate().map(|(i,s)| {
+                let v=if pick==0{s.0}else{s.1};
+                egui::pos2(area.left()+area.width()*i as f32/59.0, area.bottom()-area.height()*(v/max) as f32)
             }).collect();
-            ui.painter().add(egui::Shape::line(points, egui::Stroke::new(2.0, color)));
+            if pts.len()>1 { ui.painter().add(egui::Shape::line(pts,Stroke::new(2.5,color))); }
         }
     }
-}
-
-fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::new().fill(CARD).corner_radius(14.0).inner_margin(14.0).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        add(ui);
-    });
-    ui.add_space(8.0);
-}
-
-impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        self.receive();
-        let frame = egui::Frame::new().fill(BG).inner_margin(egui::Margin { left: 16, right: 16, top: TOP, bottom: 16 });
-        egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
-            if self.rx.is_none() {
-                ui.heading("Connect to your router");
-                ui.add_space(12.0);
-                self.setup(ui);
-                if ui.add_sized([ui.available_width(), 48.0], egui::Button::new("Connect")).clicked() {
-                    self.connect(ctx);
-                }
-                return;
+    fn nav(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            for (i,label) in ["Overview","Device","Wi-Fi","System"].iter().enumerate() {
+                if ui.selectable_label(self.page==i, *label).clicked(){self.page=i;}
             }
-            let mut leave = false;
-            ui.horizontal(|ui| {
-                let (text, color) = match &self.status {
-                    _ if !self.error.is_empty() => (self.error.as_str(), BAD),
-                    Some(s) if s.online => ("Internet is up", OK),
-                    Some(_) => ("Internet is down", BAD),
-                    None => ("Connecting…", DIM),
-                };
-                ui.label(RichText::new("●").color(color).size(18.0));
-                ui.label(RichText::new(text).size(18.0).strong());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    leave = ui.small_button("Settings").clicked();
-                });
-            });
-            if leave { self.rx = None; self.status = None; self.history.clear(); self.speed = (0.0, 0.0); return; }
-            ui.add_space(10.0);
-            card(ui, |ui| {
-                ui.columns(2, |c| {
-                    for (i, (label, v, color)) in [("Download", self.speed.0, DOWN), ("Upload", self.speed.1, UP)].into_iter().enumerate() {
-                        c[i].label(RichText::new(label).color(DIM));
-                        c[i].label(RichText::new(format!("{v:.1} Mbps")).size(28.0).color(color));
-                    }
-                });
-                self.graph(ui);
-            });
-            let Some(s) = &self.status else { return };
-            ui.label(RichText::new(format!("Connected devices: {}", s.devices.len())).color(DIM));
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                for d in &s.devices {
-                    card(ui, |ui| {
-                        let name = if d.name.is_empty() { &d.mac } else { &d.name };
-                        ui.label(RichText::new(name).size(16.0).strong());
-                        let link = if d.wifi { "Wi-Fi" } else { "Wired / other" };
-                        ui.label(RichText::new(format!("{}   {link}", d.ip)).color(DIM));
-                    });
-                }
-            });
         });
     }
 }
-
-pub fn run(options: eframe::NativeOptions, file: std::path::PathBuf) -> eframe::Result {
-    eframe::run_native("routerview", options, Box::new(|cc| {
-        cc.egui_ctx.set_visuals(egui::Visuals::dark());
-        let saved = std::fs::read_to_string(&file).unwrap_or_default();
-        let (host, token) = saved.split_once('\n').unwrap_or(("192.168.1.1", ""));
-        let mut app = App { host: host.into(), token: token.into(), file, ..Default::default() };
-        if !app.token.is_empty() { app.connect(&cc.egui_ctx); }
-        Ok(Box::new(app))
-    }))
+fn card(ui:&mut egui::Ui, add:impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new().fill(CARD).stroke(Stroke::new(1.0,Color32::from_rgb(230,234,239))).corner_radius(16.0).inner_margin(14.0).show(ui,|ui|{ui.set_width(ui.available_width());add(ui);});
+    ui.add_space(9.0);
 }
-#[cfg(target_os = "android")]
+fn metric(ui:&mut egui::Ui,label:&str,value:String,accent:Color32){
+    ui.label(RichText::new(label).color(MUTED).size(12.0));
+    ui.label(RichText::new(value).size(22.0).strong().color(accent));
+}
+impl eframe::App for App {
+ fn update(&mut self,ctx:&egui::Context,_:&mut eframe::Frame){
+    self.receive();
+    let frame=egui::Frame::new().fill(BG).inner_margin(egui::Margin{left:16,right:16,top:TOP,bottom:16});
+    egui::CentralPanel::default().frame(frame).show(ctx,|ui|{
+      ui.horizontal(|ui|{
+        let (r,_)=ui.allocate_exact_size(egui::vec2(34.0,34.0),egui::Sense::hover());
+        ui.painter().circle_filled(r.center(),16.0,RED);
+        ui.painter().text(r.center(),egui::Align2::CENTER_CENTER,"O",egui::FontId::proportional(21.0),Color32::WHITE);
+        ui.vertical(|ui|{ui.label(RichText::new("OpenWrt").size(21.0).strong().color(INK));ui.label(RichText::new("Router Control").size(11.0).color(MUTED));});
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+            if self.rx.is_some() && ui.button("Disconnect").clicked(){self.rx=None;self.status=None;self.history.clear();}
+        });
+      });
+      ui.add_space(12.0);
+      if self.rx.is_none(){
+        card(ui,|ui|{ui.heading("Connect to router");ui.add_space(8.0);self.setup(ui);ui.add_space(10.0);
+          if ui.add_sized([ui.available_width(),48.0],egui::Button::new("Connect")).clicked(){self.connect(ctx);}
+        });
+        ui.label(RichText::new("Install the OpenWrt agent using router/install.sh").color(MUTED));
+        return;
+      }
+      self.nav(ui);
+      let Some(s)=self.status.clone() else {
+        if !self.error.is_empty(){ui.colored_label(BAD,&self.error);}else{ui.spinner();ui.label("Loading router data…");}
+        return;
+      };
+      ui.add_space(8.0);
+      match self.page {
+       0=>{
+        card(ui,|ui|{
+          let (label,color)=if !self.error.is_empty(){("Connection lost",BAD)}else if s.online{("Internet connected",OK)}else{("No internet",BAD)};
+          ui.horizontal(|ui|{ui.colored_label(color,"●");ui.label(RichText::new(label).strong().size(16.0).color(INK));});
+          ui.label(RichText::new(format!("{} · {}",if s.hostname.is_empty(){"OpenWrt"}else{&s.hostname},if s.model.is_empty(){"Router"}else{&s.model})).color(MUTED));
+          ui.add_space(8.0);
+          ui.columns(2,|c|{
+            metric(&mut c[0],"DOWNLOAD SPEED",format!("{:.2} Mbps",self.speed.0),DOWN);
+            metric(&mut c[1],"UPLOAD SPEED",format!("{:.2} Mbps",self.speed.1),UP);
+          });
+          self.graph(ui);
+        });
+        card(ui,|ui|{
+          ui.label(RichText::new("Router status").strong().color(INK));
+          ui.columns(2,|c|{
+            metric(&mut c[0],"UPTIME",format_uptime(s.up),INK);
+            metric(&mut c[1],"TEMPERATURE",if s.temp.is_empty(){"N/A".into()}else{s.temp.clone()},INK);
+          });
+          ui.separator();
+          ui.label(format!("CPU load: {}",if s.load.is_empty(){"N/A"}else{&s.load}));
+          let pct=if s.mem_total>0{100.0*s.mem_free as f32/s.mem_total as f32}else{0.0};
+          ui.label(format!("Free RAM: {:.0}% ({:.0}/{:.0} MB)",pct,s.mem_free as f64/1024.0,s.mem_total as f64/1024.0));
+        });
+        card(ui,|ui|{
+          ui.label(RichText::new("Network").strong().color(INK));
+          ui.label(format!("WAN: {} ({})",empty_dash(&s.wan_ip),empty_dash(&s.wan_device)));
+          ui.label(format!("LAN: {}",empty_dash(&s.lan_ip)));
+          ui.label(format!("Connected devices: {}",s.devices.len()));
+        });
+       },
+       1=>{ui.label(RichText::new(format!("Connected devices ({})",s.devices.len())).strong().color(INK));
+          egui::ScrollArea::vertical().show(ui,|ui|for d in &s.devices{card(ui,|ui|{
+            ui.horizontal(|ui|{ui.label(RichText::new(if d.name.is_empty(){"Unknown device"}else{&d.name}).strong().color(INK));ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(if d.wifi{"Wi-Fi"}else{"LAN / other"});});});
+            ui.label(format!("{}   ·   {}",d.ip,d.mac));
+          });});
+       },
+       2=>{ui.label(RichText::new("Wi-Fi networks").strong().color(INK));
+          if s.radios.is_empty(){ui.label("No Wi-Fi radios found.");}
+          for r in &s.radios{card(ui,|ui|{
+            ui.label(RichText::new(if r.name.is_empty(){"Wi-Fi"}else{&r.name}).strong().color(INK));
+            ui.label(RichText::new(if r.ssid.is_empty(){"Unknown SSID"}else{&r.ssid}).size(18.0));
+            ui.label(format!("Channel: {}  ·  Security: {}",empty_dash(&r.channel),empty_dash(&r.encryption)));
+          });}
+       },
+       _=>{card(ui,|ui|{
+          ui.label(RichText::new("System information").strong().color(INK));
+          for (k,v) in [("Device",&s.model),("OpenWrt",&s.openwrt),("Kernel",&s.kernel),("Hostname",&s.hostname)]{ui.label(format!("{k}: {}",empty_dash(v)));}
+          ui.label(format!("Uptime: {}",format_uptime(s.up)));
+        });}
+      }
+      if !self.error.is_empty(){ui.colored_label(BAD,&self.error);}
+    });
+ }
+}
+fn empty_dash(s:&str)->&str{if s.is_empty(){"—"}else{s}}
+fn format_uptime(v:f64)->String{let n=v.max(0.0) as u64;format!("{} d {:02}:{:02}:{:02}",n/86400,(n/3600)%24,(n/60)%60,n%60)}
+pub fn run(options:eframe::NativeOptions,file:std::path::PathBuf)->eframe::Result{
+ eframe::run_native("OpenWrt",options,Box::new(|cc|{
+  let mut visuals=egui::Visuals::light();visuals.panel_fill=BG;visuals.window_fill=BG;cc.egui_ctx.set_visuals(visuals);
+  let saved=std::fs::read_to_string(&file).unwrap_or_default();let(host,token)=saved.split_once('\n').unwrap_or(("192.168.1.1",""));
+  let mut app=App{host:host.into(),token:token.into(),file,..Default::default()};
+  if !app.token.is_empty(){app.connect(&cc.egui_ctx);}Ok(Box::new(app))
+ }))
+}
+#[cfg(target_os="android")]
 #[no_mangle]
-fn android_main(app: winit::platform::android::activity::AndroidApp) {
-    let file = app.internal_data_path().unwrap_or_default().join("router.txt");
-    let options = eframe::NativeOptions {
-        android_app: Some(app),
-        ..Default::default()
-    };
-    if let Err(e) = run(options, file) {
-        eprintln!("routerview failed to start: {e}");
-    }
+fn android_main(app:winit::platform::android::activity::AndroidApp){
+ let file=app.internal_data_path().unwrap_or_default().join("router.txt");
+ let options=eframe::NativeOptions{android_app:Some(app),..Default::default()};
+ if let Err(e)=run(options,file){eprintln!("OpenWrt app failed: {e}");}
 }
