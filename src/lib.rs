@@ -55,12 +55,12 @@ fn poll(url: String, out: mpsc::Sender<Reply>, ctx: egui::Context) {
         loop {
             let reply = agent.get(&url).call()
                 .map_err(|e| match e {
-                    ureq::Error::Status(403, _) => "Token không đúng".to_string(),
-                    ureq::Error::Status(c, _) => format!("Router trả về mã {c}. Hãy kiểm tra install.sh."),
-                    _ => "Không thể kết nối router. Kiểm tra địa chỉ và Wi-Fi.".to_string(),
+                    ureq::Error::Status(403, _) => "Incorrect token".to_string(),
+                    ureq::Error::Status(c, _) => format!("Router returned status {c}. Check install.sh."),
+                    _ => "Cannot reach the router. Check its address and network.".to_string(),
                 })
                 .and_then(|r| r.into_string().map_err(|e| e.to_string()))
-                .and_then(|s| serde_json::from_str(&s).map_err(|_| "Dữ liệu JSON từ router không hợp lệ".into()));
+                .and_then(|s| serde_json::from_str(&s).map_err(|_| "Router returned invalid JSON".into()));
             if out.send(reply).is_err() { break; }
             ctx.request_repaint();
             thread::sleep(Duration::from_secs(3));
@@ -102,17 +102,17 @@ impl App {
     }
     fn setup(&mut self, ui: &mut egui::Ui) {
         let w = ui.available_width();
-        for (is_token, label) in [(false, "Địa chỉ router"), (true, "Mã token từ install.sh")] {
+        for (is_token, label) in [(false, "Router address"), (true, "Token from install.sh")] {
             ui.label(RichText::new(label).color(MUTED));
             let value = if is_token { &self.token } else { &self.host };
             if ui.add_sized([w, 42.0], egui::Button::new(value.as_str()).selected(self.typing_token == is_token)).clicked() { self.typing_token = is_token; }
         }
         let field = if self.typing_token { &mut self.token } else { &mut self.host };
         let size = [(w - 18.0) / 4.0, 46.0];
-        for row in [["1","2","3","a"],["4","5","6","b"],["7","8","9","c"],[".","0",":","d"],["e","f","Xóa","Xóa hết"]] {
+        for row in [["1","2","3","a"],["4","5","6","b"],["7","8","9","c"],[".","0",":","d"],["e","f","Delete","Clear"]] {
             ui.horizontal(|ui| for key in row {
                 if ui.add_sized(size, egui::Button::new(key)).clicked() {
-                    match key { "Xóa" => { field.pop(); }, "Xóa hết" => field.clear(), _ => field.push_str(key) }
+                    match key { "Delete" => { field.pop(); }, "Clear" => field.clear(), _ => field.push_str(key) }
                 }
             });
         }
@@ -130,7 +130,7 @@ impl App {
     }
     fn nav(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            for (i,label) in ["Tổng quan","Thiết bị","Wi-Fi","Hệ thống"].iter().enumerate() {
+            for (i,label) in ["Overview","Device","Wi-Fi","System"].iter().enumerate() {
                 if ui.selectable_label(self.page==i, *label).clicked(){self.page=i;}
             }
         });
@@ -155,27 +155,27 @@ impl eframe::App for App {
         ui.painter().text(r.center(),egui::Align2::CENTER_CENTER,"O",egui::FontId::proportional(21.0),Color32::WHITE);
         ui.vertical(|ui|{ui.label(RichText::new("OpenWrt").size(21.0).strong().color(INK));ui.label(RichText::new("Router Control").size(11.0).color(MUTED));});
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-            if self.rx.is_some() && ui.button("Ngắt kết nối").clicked(){self.rx=None;self.status=None;self.history.clear();}
+            if self.rx.is_some() && ui.button("Disconnect").clicked(){self.rx=None;self.status=None;self.history.clear();}
         });
       });
       ui.add_space(12.0);
       if self.rx.is_none(){
-        card(ui,|ui|{ui.heading("Kết nối router");ui.add_space(8.0);self.setup(ui);ui.add_space(10.0);
-          if ui.add_sized([ui.available_width(),48.0],egui::Button::new("Kết nối")).clicked(){self.connect(ctx);}
+        card(ui,|ui|{ui.heading("Connect to router");ui.add_space(8.0);self.setup(ui);ui.add_space(10.0);
+          if ui.add_sized([ui.available_width(),48.0],egui::Button::new("Connect")).clicked(){self.connect(ctx);}
         });
-        ui.label(RichText::new("Cài agent trên OpenWrt bằng router/install.sh").color(MUTED));
+        ui.label(RichText::new("Install the OpenWrt agent using router/install.sh").color(MUTED));
         return;
       }
       self.nav(ui);
       let Some(s)=self.status.clone() else {
-        if !self.error.is_empty(){ui.colored_label(BAD,&self.error);}else{ui.spinner();ui.label("Đang lấy dữ liệu router…");}
+        if !self.error.is_empty(){ui.colored_label(BAD,&self.error);}else{ui.spinner();ui.label("Loading router data…");}
         return;
       };
       ui.add_space(8.0);
       match self.page {
        0=>{
         card(ui,|ui|{
-          let (label,color)=if !self.error.is_empty(){("Mất kết nối",BAD)}else if s.online{("Internet đang hoạt động",OK)}else{("Không có Internet",BAD)};
+          let (label,color)=if !self.error.is_empty(){("Connection lost",BAD)}else if s.online{("Internet connected",OK)}else{("No internet",BAD)};
           ui.horizontal(|ui|{ui.colored_label(color,"●");ui.label(RichText::new(label).strong().size(16.0).color(INK));});
           ui.label(RichText::new(format!("{} · {}",if s.hostname.is_empty(){"OpenWrt"}else{&s.hostname},if s.model.is_empty(){"Router"}else{&s.model})).color(MUTED));
           ui.add_space(8.0);
@@ -188,38 +188,38 @@ impl eframe::App for App {
         card(ui,|ui|{
           ui.label(RichText::new("Tình trạng router").strong().color(INK));
           ui.columns(2,|c|{
-            metric(&mut c[0],"THỜI GIAN HOẠT ĐỘNG",format_uptime(s.up),INK);
-            metric(&mut c[1],"NHIỆT ĐỘ",if s.temp.is_empty(){"N/A".into()}else{s.temp.clone()},INK);
+            metric(&mut c[0],"UPTIME",format_uptime(s.up),INK);
+            metric(&mut c[1],"TEMPERATURE",if s.temp.is_empty(){"N/A".into()}else{s.temp.clone()},INK);
           });
           ui.separator();
           ui.label(format!("CPU load: {}",if s.load.is_empty(){"N/A"}else{&s.load}));
           let pct=if s.mem_total>0{100.0*s.mem_free as f32/s.mem_total as f32}else{0.0};
-          ui.label(format!("RAM còn trống: {:.0}% ({:.0}/{:.0} MB)",pct,s.mem_free as f64/1024.0,s.mem_total as f64/1024.0));
+          ui.label(format!("Free RAM: {:.0}% ({:.0}/{:.0} MB)",pct,s.mem_free as f64/1024.0,s.mem_total as f64/1024.0));
         });
         card(ui,|ui|{
           ui.label(RichText::new("Mạng").strong().color(INK));
           ui.label(format!("WAN: {} ({})",empty_dash(&s.wan_ip),empty_dash(&s.wan_device)));
           ui.label(format!("LAN: {}",empty_dash(&s.lan_ip)));
-          ui.label(format!("Thiết bị đang kết nối: {}",s.devices.len()));
+          ui.label(format!("Device đang kết nối: {}",s.devices.len()));
         });
        },
-       1=>{ui.label(RichText::new(format!("Thiết bị kết nối ({})",s.devices.len())).strong().color(INK));
+       1=>{ui.label(RichText::new(format!("Device kết nối ({})",s.devices.len())).strong().color(INK));
           egui::ScrollArea::vertical().show(ui,|ui|for d in &s.devices{card(ui,|ui|{
-            ui.horizontal(|ui|{ui.label(RichText::new(if d.name.is_empty(){"Thiết bị không tên"}else{&d.name}).strong().color(INK));ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(if d.wifi{"Wi-Fi"}else{"LAN / khác"});});});
+            ui.horizontal(|ui|{ui.label(RichText::new(if d.name.is_empty(){"Device không tên"}else{&d.name}).strong().color(INK));ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(if d.wifi{"Wi-Fi"}else{"LAN / other"});});});
             ui.label(format!("{}   ·   {}",d.ip,d.mac));
           });});
        },
-       2=>{ui.label(RichText::new("Mạng Wi-Fi").strong().color(INK));
-          if s.radios.is_empty(){ui.label("Không tìm thấy radio Wi-Fi.");}
+       2=>{ui.label(RichText::new("Wi-Fi networks").strong().color(INK));
+          if s.radios.is_empty(){ui.label("No Wi-Fi radios found.");}
           for r in &s.radios{card(ui,|ui|{
             ui.label(RichText::new(if r.name.is_empty(){"Wi-Fi"}else{&r.name}).strong().color(INK));
-            ui.label(RichText::new(if r.ssid.is_empty(){"SSID không xác định"}else{&r.ssid}).size(18.0));
-            ui.label(format!("Kênh: {}  ·  Bảo mật: {}",empty_dash(&r.channel),empty_dash(&r.encryption)));
+            ui.label(RichText::new(if r.ssid.is_empty(){"Unknown SSID"}else{&r.ssid}).size(18.0));
+            ui.label(format!("Channel: {}  ·  Security: {}",empty_dash(&r.channel),empty_dash(&r.encryption)));
           });}
        },
        _=>{card(ui,|ui|{
-          ui.label(RichText::new("Thông tin hệ thống").strong().color(INK));
-          for (k,v) in [("Thiết bị",&s.model),("OpenWrt",&s.openwrt),("Kernel",&s.kernel),("Hostname",&s.hostname)]{ui.label(format!("{k}: {}",empty_dash(v)));}
+          ui.label(RichText::new("System information").strong().color(INK));
+          for (k,v) in [("Device",&s.model),("OpenWrt",&s.openwrt),("Kernel",&s.kernel),("Hostname",&s.hostname)]{ui.label(format!("{k}: {}",empty_dash(v)));}
           ui.label(format!("Uptime: {}",format_uptime(s.up)));
         });}
       }
@@ -228,7 +228,7 @@ impl eframe::App for App {
  }
 }
 fn empty_dash(s:&str)->&str{if s.is_empty(){"—"}else{s}}
-fn format_uptime(v:f64)->String{let n=v.max(0.0) as u64;format!("{} ngày {:02}:{:02}:{:02}",n/86400,(n/3600)%24,(n/60)%60,n%60)}
+fn format_uptime(v:f64)->String{let n=v.max(0.0) as u64;format!("{} d {:02}:{:02}:{:02}",n/86400,(n/3600)%24,(n/60)%60,n%60)}
 pub fn run(options:eframe::NativeOptions,file:std::path::PathBuf)->eframe::Result{
  eframe::run_native("OpenWrt",options,Box::new(|cc|{
   let mut visuals=egui::Visuals::light();visuals.panel_fill=BG;visuals.window_fill=BG;cc.egui_ctx.set_visuals(visuals);
